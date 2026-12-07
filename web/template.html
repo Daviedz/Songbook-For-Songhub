@@ -255,6 +255,20 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .panel.mel .pl{flex-basis:100%}
 .mchips{flex:1 1 100%;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .mchips .chip{padding:10px 0;font-family:var(--f-num);text-align:center}
+/* soundboard (SongHub Smart Link 6.7) */
+.card.sbcard{max-width:520px}
+.sbhead{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.sbvol{font-family:var(--f-num);font-weight:700;font-size:1.05rem;color:var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sbgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sbgrid button{min-width:0;min-height:clamp(52px,8vh,66px);border-radius:12px;border:1px solid hsl(var(--h,200) 72% 52% / .7);background:hsl(var(--h,200) 80% 55% / .22);color:var(--fg);font:inherit;font-weight:700;font-size:.84rem;line-height:1.15;padding:4px;cursor:pointer;overflow:hidden;overflow-wrap:anywhere}
+.sbgrid button:active{transform:scale(.95);background:hsl(var(--h,200) 80% 55% / .5)}
+.sbgrid button.fx{border-width:2px;font-size:.9rem}
+.sbgrid button.off{opacity:.45}
+.sbgrid button:focus-visible,.sbrow button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sbrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sbrow .sbvl{font-weight:700;font-size:.85rem;color:var(--muted)}
+.sbrow .sbov{margin-left:auto;padding:10px 14px}
+.card .acts .sbstop{color:var(--accent);border-color:var(--accent)}
 .pfoot{flex-basis:100%;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .plink{font:inherit;font-size:.85rem;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer;padding:6px 0}
 @media (max-width:380px){.ctl{gap:4px}.ctl button span{font-size:calc(.62rem * var(--fs,1))}}
@@ -634,6 +648,7 @@ function kConnect(){
   ws.binaryType='arraybuffer';K.ws=ws;
   ws.onopen=()=>{if(K.ws!==ws)return;K.retry=0;K.everOn=true;K.lastErr='';setK('on')};
   ws.onmessage=e=>{if(K.ws!==ws||typeof e.data!=='string')return;let j;try{j=JSON.parse(e.data)}catch(_){return}
+    if(j&&j.type==='soundboard'){sbParse(j);return}
     if(j&&j.type==='state_update'){K.queue=Array.isArray(j.queue)?j.queue.map(String):[];K.status=String(j.status||'IDLE');
       K.now=j.now_playing&&j.now_playing.code&&K.status!=='IDLE'?j.now_playing:null;
       if(K.now&&norm(K.now.code)!==K.lastPlayed){K.lastPlayed=norm(K.now.code);const hi=findSong(K.now.code);if(hi>=0&&!(HIST[0]&&norm(HIST[0].c)===K.lastPlayed&&Date.now()-HIST[0].t<15000))addHistory(num[hi],'played')}
@@ -650,6 +665,45 @@ function sendOp(op,code){if(K.link==='bt'){if(op===2)return btKeys([...btClear()
 function wsRaw(a){K.ws.send(new Uint8Array(a).buffer)}
 function sendInt(op,v){if(K.link==='bt'){if(op===4)return btKeys([v>0?'f4':'f3']);if(op===5)return btKeys([v>0?'f6':'f5']);throw BT_ONLY}K.ws.send(new Uint8Array([op,v&255]).buffer)}
 function sendAct(action,payload){if(K.link==='bt'){const m={next:'next',stop:'stop',melody:'f2',bgv:'f7'}[action];if(!m)throw BT_ONLY;return btKeys([m])}K.ws.send(JSON.stringify(payload==null?{action}:{action,payload:String(payload)}))}
+// SongHub Smart Link 6.7 mini soundboard: {"action":"get_soundboard"} -> {"type":"soundboard","volume":n,"noOverlap":b,
+// "pads":[{"label":..,"has":b} x13]};  {"action":"sb_play","payload":N} N 0..2 = Cheers / Applause / Boo, 3..15 = pad 1..13;
+// {"action":"sb_stop"}, {"action":"sb_volume","payload":-10|10}, {"action":"sb_overlap"}. Payloads are numbers, as Smart Link sends them.
+// Works over Wi-Fi and the SongHub Bluetooth remote, not over the Bluetooth keypad.
+K.sb={known:false,vol:100,noOv:false,lab:Array(13).fill(''),has:Array(13).fill(false)};K.sbAdj=null;
+const SB_FIX=['Cheers','Applause','Boo'];
+function sendSb(action,payload){if(K.link==='bt')throw BT_ONLY;K.ws.send(JSON.stringify(payload==null?{action}:{action,payload}))}
+function sbParse(j){const s=K.sb;s.known=true;
+  if(typeof j.volume==='number')s.vol=j.volume;s.noOv=!!j.noOverlap;
+  const p=Array.isArray(j.pads)?j.pads:[];
+  for(let i=0;i<13;i++){const q=p[i]||{};const l=String(q.label==null?'':q.label).trim();s.lab[i]=l==='-'?'':l;s.has[i]=!!q.has}
+  if(K.sbAdj){toast(K.sbAdj==='vol'?'Soundboard volume '+s.vol+'%':'No overlap '+(s.noOv?'on':'off'),1200);K.sbAdj=null}
+  if(sheetMode==='sounds')sbRender()}
+function openSounds(){
+  if(K.link==='bt'){toast('Sounds need Wi-Fi or the SongHub 5 Bluetooth remote');return}
+  if(!kOpen()){toast('Not connected to the karaoke');openConnect();return}
+  sheetMode='sounds';
+  sheet.innerHTML=`<div class="card sbcard" role="dialog" aria-modal="true" aria-label="Soundboard">
+    <div class="sbhead"><div><div class="lbl">SongHub</div><h2>Soundboard</h2></div><output class="sbvol" id="sbvol" aria-live="polite"></output></div>
+    <div class="sbgrid" id="sbgrid" role="group" aria-label="Sounds"></div>
+    <p class="help" id="sbhelp"></p>
+    <div class="sbrow"><button type="button" class="sbtn" data-sbv="-10" aria-label="Soundboard volume down">−</button><span class="sbvl">Volume</span><button type="button" class="sbtn" data-sbv="10" aria-label="Soundboard volume up">+</button>
+      <button type="button" class="chip sbov" data-sbov aria-pressed="false">No overlap</button></div>
+    <div class="acts"><button type="button" class="sbstop" data-sbstop>Stop sounds</button><button class="primary" id="close" type="button">Close</button></div></div>`;
+  sheet.hidden=false;$('close').onclick=closeSheet;sbRender();
+  try{sendSb('get_soundboard')}catch(e){}
+}
+function sbRender(){const g=$('sbgrid');if(!g)return;const s=K.sb;
+  g.innerHTML=Array.from({length:16},(_,i)=>{const pad=i>=3,k=i-3,on=!pad||!s.known||s.has[k];
+    const l=pad?(s.lab[k]||'Pad '+(k+1)):SB_FIX[i];
+    return `<button type="button" data-sbp="${i}" class="${pad?'':'fx'}${on?'':' off'}" style="--h:${(i*47+12)%360}"${on?'':' title="No sound on this pad in SongHub"'}>${esc(l)}</button>`}).join('');
+  $('sbvol').textContent=s.known?'VOL '+s.vol+'%':'';
+  const ov=sheet.querySelector('[data-sbov]');if(ov)ov.setAttribute('aria-pressed',String(s.noOv));
+  $('sbhelp').textContent=!s.known?'Loading the pads from SongHub…':s.has.some(Boolean)?'Pads play the sounds set in the SongHub app.':'No pad sounds yet. Add sounds and labels to the pads in the SongHub app.';
+}
+function sbSend(action,payload,adj){
+  if(!kOpen()){toast('Not connected to the karaoke');return}
+  try{K.sbAdj=adj||null;sendSb(action,payload);if(action==='sb_stop')toast('Sounds stopped',1000)}
+  catch(e){K.sbAdj=null;toast(e===BT_ONLY?'Not available over the Bluetooth keypad':'Could not send. Check the connection.')}}
 const K_LABEL={off:'Connect karaoke',connecting:'Connecting…',on:'Connected',retry:'Reconnecting…',error:'Not connected'};
 const K_LABEL_BT={off:'Connect karaoke',connecting:'Connecting…',on:'Connected (BT)',retry:'Connecting…',error:'Not connected'};
 function setK(s){K.state=s;const c=$('conn');c.dataset.s=s;$('conn-t').textContent=(K.link==='bt'||K.link==='bts'?K_LABEL_BT:K_LABEL)[s];renderNP();if(sheetMode==='connect'){if(K.link==='bt'||K.link==='bts')renderBt();else{renderConnectStatus();renderScan()}}}
@@ -696,7 +750,7 @@ function panelHTML(){
       <button type="button" class="sbtn" data-adj="${n}+" aria-label="${n==='key'?'Key up':'Faster'}">+</button>
       <button type="button" class="pdone" data-panel="">Done</button></div>`}
   if(K.panel==='more'){
-    return `<div class="panel gut"><span class="pl">More</span><div class="chips">${[['mpxch','MPX'],['projector','PROJ'],['toggle_mode','MODE']].map(a=>`<button type="button" class="chip" data-tp="${a[0]}">${a[1]}</button>`).join('')}</div><button type="button" class="pdone" data-panel="">Done</button></div>`}
+    return `<div class="panel gut"><span class="pl">More</span><div class="chips"><button type="button" class="chip" data-sounds>Sounds</button>${[['mpxch','MPX'],['projector','PROJ'],['toggle_mode','MODE']].map(a=>`<button type="button" class="chip" data-tp="${a[0]}">${a[1]}</button>`).join('')}</div><button type="button" class="pdone" data-panel="">Done</button></div>`}
   if(K.panel==='melody'){
     return `<div class="panel mel gut"><span class="pl">${K.melFix?'Tap the level SongHub shows now':'Melody'}</span>
       <div class="chips mchips">${MEL.map((m,k)=>`<button type="button" class="chip" data-mel="${k}" aria-pressed="${k===K.mel}">${m}</button>`).join('')}</div>
@@ -752,7 +806,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-tp]');if(b
   const mc=e.target.closest('[data-mel]');if(mc){kMelody(+mc.dataset.mel);return}
   if(e.target.closest('[data-melfix]')){K.melFix=!K.melFix;renderNP();return}
   const a=e.target.closest('[data-adj]');if(a){kAdjust(a.dataset.adj);return}
-  if(e.target.closest('[data-openq]'))openQueue()});
+  if(e.target.closest('[data-openq]')){openQueue();return}
+  if(e.target.closest('[data-sounds]')){K.panel='';renderNP();openSounds();return}
+  const sp=e.target.closest('[data-sbp]');if(sp){sbSend('sb_play',+sp.dataset.sbp);return}
+  if(e.target.closest('[data-sbstop]')){sbSend('sb_stop');return}
+  const sv=e.target.closest('[data-sbv]');if(sv){sbSend('sb_volume',+sv.dataset.sbv,'vol');return}
+  if(e.target.closest('[data-sbov]'))sbSend('sb_overlap',null,'ov')});
 function checkPending(){const p=K.pending;if(!p)return;
   if(Date.now()-p.at>8000){K.pending=null;return}
   if(p.kind==='now'){if(K.now&&norm(K.now.code)===norm(p.code)){toast('Now playing: '+p.title);K.pending=null}return}

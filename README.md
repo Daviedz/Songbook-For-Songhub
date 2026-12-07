@@ -16,6 +16,7 @@ A karaoke songbook for Android phones and tablets that works as a remote for the
 - **Favorites:** tap the heart on any song. **History** lists songs you reserved or played and songs SongHub played, so you can reserve them again.
 - **Number keypad:** type a song number and see the matching song before you send it. With SongHub 5.x each digit also shows on SongHub's screen as you type it (live typing).
 - **Remote control:** Reserve, Reserve 1st and Play now, plus a control row of Play/Pause, Next, BGV (change background), Stop, Melody (Off, 20, 40, 60, 80, Max), Tempo and Keys. Also Replay, a **More** panel with MPX (vocal), PROJ (projector) and MODE, a live queue and a now-playing display.
+- **Soundboard** (as in SongHub Smart Link 6.7): **More > Sounds** plays SongHub's Cheers, Applause and Boo and the 13 pads with the labels set in the SongHub app (pads without a sound are dimmed). Stop, soundboard volume and No overlap are there too. Works over Wi-Fi and the SongHub 5 Bluetooth remote, not the Bluetooth keypad. Add the pad sounds in the SongHub app first.
 - **Layouts:** portrait, landscape split view (controls on the left, songs on the right) and tablet table view. Large text sizes are supported, and it follows dark mode.
 - **Offline:** the song list and fonts are inside the app.
 - **Updates:** the app checks this page for a newer release (at start, and under **About > Check for updates**) and installs it for you.
@@ -72,6 +73,8 @@ If pairing fails with "incorrect PIN" after swapping which phone is the keypad, 
 | Next, Stop, Replay, Melody, BGV | `{"action":"next"\|"stop"\|"replay"\|"melody"\|"bgv"}` |
 
 SongHub sends `{"type":"state_update", "queue":[…], "status", "now_playing", "transpose", "tempo", "melody"}`, which drives the queue and the real key, tempo and melody values. **Scan** listens for SongHub's UDP beacon (`SONGHUB_SERVER:<port>` on 48080), checks the local network for port 48080, and confirms each device with SongHub's `welcome` message.
+
+**Soundboard (Smart Link 6.7), Wi-Fi and Bluetooth remote:** `{"action":"get_soundboard"}` → `{"type":"soundboard","volume":n,"noOverlap":b,"pads":[{"label","has"} ×13]}`; `{"action":"sb_play","payload":N}` with N 0–2 = Cheers / Applause / Boo and 3–15 = pads 1–13; `{"action":"sb_stop"}`, `{"action":"sb_volume","payload":±10}`, `{"action":"sb_overlap"}`. Payloads are JSON numbers. SongHub answers volume and overlap changes with a new `soundboard` message.
 
 **Live typing (SongHub 5.x), Wi-Fi and Bluetooth remote:** binary `[11, digit]` for each digit, `[12]` for backspace, `[13]` to clear the typed number. More actions: `{"action":"mpxch"|"projector"|"toggle_mode"}`.
 
