@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Build;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -21,7 +25,9 @@ import java.util.concurrent.Executors;
  * the same messages as the Wi-Fi remote, so the queue, now playing and every control work over Bluetooth too.
  * Frames in both directions: [type:1][length:4, big endian][payload]; type 0 = text (JSON), type 1 = binary opcodes.
  * It looks like a WebSocket to the page, so the page reuses window.__kws: open(id), msg(id, text), close(id, reason).
- * JS calls: AndroidBr.available(), connect(id, address), sendText(id, s), sendBytes(id, "1,2,3"), close(id)
+ * JS calls: AndroidBr.available(), ready(), pairNew(), connect(id, address), sendText(id, s), sendBytes(id, "1,2,3"), close(id)
+ * v3.8: when a device finishes pairing the page is told at once (window.__brBonded) so it can connect before Android
+ * drops the idle new pairing; connect() waits for a pairing in progress and tries 3 times.
  */
 public class BtRemote {
     private static final UUID SVC = UUID.fromString("5f0d7b6a-3c1e-4a8f-9b52-0c6e8d4a1f37");
@@ -41,7 +47,45 @@ public class BtRemote {
         Conn(int id) { this.id = id; }
     }
 
-    public BtRemote(Activity activity, WebView web) { this.act = activity; this.web = web; }
+    private boolean asked;
+
+    public BtRemote(Activity activity, WebView web) {
+        this.act = activity; this.web = web;
+        try {                                           // pairing finished -> tell the page
+            BroadcastReceiver r = new BroadcastReceiver() {
+                public void onReceive(Context ctx, Intent i) {
+                    try {
+                        if (i.getIntExtra("android.bluetooth.device.extra.BOND_STATE", 0) != 12) return;   // BOND_BONDED
+                        BluetoothDevice d = (BluetoothDevice) (Object) i.getParcelableExtra("android.bluetooth.device.extra.DEVICE");
+                        if (d == null) return;
+                        String nm = ""; try { nm = String.valueOf(d.getName()); } catch (Throwable ignored) { }
+                        js("window.__brBonded&&window.__brBonded(" + JSONObject.quote(d.getAddress()) + "," + JSONObject.quote(nm) + ")");
+                    } catch (Throwable ignored) { }
+                }
+            };
+            IntentFilter f = new IntentFilter("android.bluetooth.device.action.BOND_STATE_CHANGED");
+            if (Build.VERSION.SDK_INT >= 33) act.getApplicationContext().registerReceiver(r, f, 4);   // RECEIVER_NOT_EXPORTED
+            else act.getApplicationContext().registerReceiver(r, f);
+        } catch (Throwable ignored) { }
+    }
+
+    /** true when the paired devices can be listed (Android 12+: "Nearby devices" allowed); asks once if not. */
+    @JavascriptInterface
+    public boolean ready() {
+        try {
+            if (Build.VERSION.SDK_INT < 31 || act.checkSelfPermission(P_CONNECT) == 0) return true;
+            if (!asked) { asked = true; act.requestPermissions(new String[]{P_CONNECT}, 22); }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    /** Opens Android's Bluetooth settings to pair the SongHub device. */
+    @JavascriptInterface
+    public void pairNew() {
+        act.runOnUiThread(new Runnable() { public void run() {
+            try { act.startActivity(new Intent("android.settings.BLUETOOTH_SETTINGS")); } catch (Throwable ignored) { }
+        } });
+    }
 
     private void js(final String code) {
         try { web.post(new Runnable() { public void run() { web.evaluateJavascript(code, null); } }); } catch (Throwable ignored) { }
@@ -69,11 +113,19 @@ public class BtRemote {
                     BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
                     if (a == null || !a.isEnabled()) throw new Exception("Turn on Bluetooth first.");
                     BluetoothDevice d = a.getRemoteDevice(addr);
-                    try { a.cancelDiscovery(); } catch (Throwable ignored) { }
-                    BluetoothSocket s = d.createRfcommSocketToServiceRecord(SVC);
-                    c.sock = s;
-                    s.connect();
-                    if (c.closed) { try { s.close(); } catch (Throwable ignored) { } return; }
+                    // still pairing (BOND_BONDING = 11)? wait for it, connecting in the middle fails
+                    for (int i = 0; i < 60 && !c.closed && d.getBondState() == 11; i++) Thread.sleep(500);
+                    BluetoothSocket s = null;
+                    Exception last = null;
+                    for (int tries = 0; tries < 3 && !c.closed; tries++) {      // right after pairing the first try can fail
+                        try { a.cancelDiscovery(); } catch (Throwable ignored) { }
+                        s = d.createRfcommSocketToServiceRecord(SVC);
+                        c.sock = s;
+                        try { s.connect(); last = null; break; }
+                        catch (Exception e) { last = e; try { s.close(); } catch (Throwable ignored) { } s = null; Thread.sleep(1500); }
+                    }
+                    if (c.closed) { try { if (s != null) s.close(); } catch (Throwable ignored) { } return; }
+                    if (s == null) throw last != null ? last : new Exception("Could not connect");
                     c.out = s.getOutputStream();
                     c.open = true;
                     js("window.__kws&&window.__kws.open(" + id + ")");

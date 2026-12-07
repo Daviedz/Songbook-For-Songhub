@@ -255,6 +255,11 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 .panel.mel .pl{flex-basis:100%}
 .mchips{flex:1 1 100%;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .mchips .chip{padding:10px 0;font-family:var(--f-num);text-align:center}
+/* song list from a file (v3.9) */
+.slres{border-radius:12px;background:var(--bg);border:1px solid var(--line);padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.slres b{font-family:var(--f-display);font-size:1.05rem}
+.slres .err{color:var(--accent);font-weight:700}
+.slnow{font-weight:700}
 /* soundboard (SongHub Smart Link 6.7) */
 .card.sbcard{max-width:520px}
 .sbhead{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
@@ -377,7 +382,10 @@ mark{background:var(--hl);color:inherit;border-radius:2px}
 <script id="songdata" type="application/json">/*DATA*/</script>
 <script>
 (function(){
-const D=JSON.parse(document.getElementById('songdata').textContent);
+// v3.9: a song list made from the user's Excel / CSV file is kept by the app (AndroidSongs) and wins over the built-in one
+let D=null,SONGS_FILE=null;
+try{const t=window.AndroidSongs?AndroidSongs.get():'';if(t){const x=JSON.parse(t);if(x&&Array.isArray(x.a)&&Array.isArray(x.c)&&typeof x.s==='string'&&x.s){D=x;SONGS_FILE={src:x.src||'',at:x.at||0}}}}catch(e){}
+if(!D)D=JSON.parse(document.getElementById('songdata').textContent);
 const ART=D.a, CAT=D.c;
 const lines=D.s.split('\n');
 const N=lines.length;
@@ -859,9 +867,9 @@ function openConnect(){
     sheet.querySelectorAll('[data-ctab]').forEach(b=>b.onclick=()=>{K.connTab=b.dataset.ctab;
       sheet.querySelectorAll('[data-ctab]').forEach(x=>x.setAttribute('aria-selected',x===b));
       $('btbox').hidden=K.connTab!=='bt';$('wifibox').hidden=K.connTab==='bt';
-      if(K.connTab==='bt'){try{NBT&&NBT.start('')}catch(e){}renderBt()}});
+      if(K.connTab==='bt'){try{NBT&&(K.btMode!=='rf'||!NBR)&&NBT.start('')}catch(e){}renderBt()}});
     $('btbox').onclick=btClick;
-    if(K.connTab==='bt'){try{NBT&&NBT.start(K.link==='bt'?K.btAddr:'')}catch(e){}renderBt()}
+    if(K.connTab==='bt'){try{NBT&&(K.btMode!=='rf'||!NBR)&&NBT.start(K.link==='bt'?K.btAddr:'')}catch(e){}renderBt()}
   }
   renderConnectStatus();
   if(CAN_SCAN){
@@ -896,7 +904,9 @@ function renderBt(){const box=$('btbox');if(!box||!HAS_BT)return;
   const on=rf?(K.link==='bts'&&K.state==='on'):(K.link==='bt'&&b.state==='connected');
   const devs=NBT?btDevices():[];
   let msg;
-  if(rf)msg=K.link==='bts'?({on:'Connected to '+(K.btName||'SongHub')+'.',connecting:'Connecting to '+(K.btName||'SongHub')+'…',retry:'Connection lost. Reconnecting…',error:'Could not connect. '+(K.lastErr||'')}[K.state]||'Tap your SongHub device below.'):'Tap your SongHub device below.';
+  let brPerm=true;if(rf&&NBR.ready){try{brPerm=NBR.ready()}catch(e){}}
+  if(rf&&!brPerm){msg='Allow "Nearby devices" for Songbook to see the paired devices.';clearTimeout(K.brPermT);K.brPermT=setTimeout(()=>{if(sheetMode==='connect')renderBt()},1500)}
+  else if(rf)msg=K.link==='bts'?({on:'Connected to '+(K.btName||'SongHub')+'.',connecting:'Connecting to '+(K.btName||'SongHub')+'…',retry:'Connection lost. Reconnecting…',error:'Could not connect. '+(K.lastErr||'')}[K.state]||'Tap your SongHub device below.'):'Tap your SongHub device below.';
   else msg=b.state==='error'?b.error:b.state==='connected'?'Connected to '+(b.name||'karaoke device')+' as a Bluetooth keypad.':BT_MSG[b.state]||'';
   let phone='';try{phone=NBT?NBT.phoneName():''}catch(e){}
   const seg=NBR&&NBT?`<div class="seg" role="tablist" aria-label="Bluetooth mode"><button type="button" role="tab" data-bmode="rf" aria-selected="${rf}">SongHub 5 remote</button><button type="button" role="tab" data-bmode="hid" aria-selected="${!rf}">Keyboard</button></div>`:'';
@@ -907,27 +917,41 @@ function renderBt(){const box=$('btbox');if(!box||!HAS_BT)return;
         return `<button type="button" class="pick${cur?' on':''}" data-btpick="${esc(d.addr)}" data-btname="${esc(d.name)}"><span class="pn">${esc(d.name||'Unnamed device')}</span><span class="pa">${esc(d.addr)}</span><span class="pgo">${cur?'Connected':busy?'Connecting…':'Connect'}</span></button>`}).join('')
         :'<p class="help">No paired devices yet.</p>'}
     </div>
-    <div class="acts">${rf?'':'<button type="button" class="primary" data-bt="pair">Pair a new device</button>'}${on?'<button type="button" data-bt="disc">Disconnect</button>':''}<button type="button" id="close2">Close</button></div>
-    ${rf?`<p class="help"><b>SongHub 5 remote:</b> needs SongHub for Android 5.xx or SongHub PC 2.xx. In SongHub, turn on its <b>Bluetooth remote</b>, pair this phone with the SongHub device in Android's Bluetooth settings, then tap it above. You get everything the Wi-Fi remote has: the queue, now playing, Reserve 1st, Play now and all the controls.</p>`
+    <div class="acts">${rf?(NBR.pairNew?'<button type="button" class="primary" data-bt="brpair">Pair a new device</button>':''):'<button type="button" class="primary" data-bt="pair">Pair a new device</button>'}${on?'<button type="button" data-bt="disc">Disconnect</button>':''}<button type="button" id="close2">Close</button></div>
+    ${rf?`<p class="help"><b>SongHub 5 remote:</b> needs SongHub for Android 5.xx or SongHub PC 2.xx. In SongHub, turn on its <b>Bluetooth remote</b>. Tap <b>Pair a new device</b> and pair with the SongHub device: Songbook connects as soon as pairing is done. Already paired? Just tap it above. You get everything the Wi-Fi remote has: the queue, now playing, Reserve 1st, Play now and all the controls.</p>`
     :`<p class="help"><b>To pair:</b> tap <b>Pair a new device</b> and allow. On the karaoke device, open <b>Bluetooth</b> settings and pair with <b>${esc(phone||'this phone')}</b>. It shows up as a keyboard. Then tap it in the list above.<br>
     Keep SongHub's player screen open. Over Bluetooth you can Reserve, use the keypad, Play/Pause, Stop, Next, Keys, Tempo and Melody. The queue, now playing, Reserve 1st and Play now need Wi-Fi.</p>`}`;
 }
+// SongHub 5 remote: connect to a paired device (from the list, or right after pairing - Android drops an idle
+// new pairing within seconds, so connecting at once keeps the link up)
+function brConnect(addr,name){
+  if(K.link==='bt'){try{NBT&&NBT.disconnect()}catch(err){}}
+  try{NBT&&NBT.stop()}catch(err){}                       // the phone's Bluetooth keyboard must not be on in this mode
+  kDisconnect();K.link='bts';K.btAddr=addr;K.btName=name||'SongHub';K.retry=0;K.everOn=false;K.lastErr='';saveK();
+  kConnect();renderBt()}
+// BtRemote calls this when a device finishes pairing with the phone
+window.__brBonded=(addr,name)=>{
+  const inSheet=sheetMode==='connect'&&K.connTab==='bt'&&K.btMode==='rf';
+  const asked=K.brPairWait&&Date.now()-K.brPairWait<300000;
+  if(!NBR||(K.link==='bts'&&K.state==='on'))return renderBt();
+  if(inSheet||asked){K.brPairWait=0;toast('Paired with '+(name||'the device')+'. Connecting…',2500);brConnect(addr,name)}
+  else renderBt()};
 function btClick(e){
   const bm=e.target.closest('[data-bmode]');
-  if(bm){K.btMode=bm.dataset.bmode==='hid'?'hid':'rf';saveK();renderBt();return}
+  if(bm){K.btMode=bm.dataset.bmode==='hid'?'hid':'rf';saveK();
+    try{if(K.btMode==='rf'){NBT&&NBT.stop();if(K.link==='bt'){K.link='wifi';saveK();setK('off')}}else{NBT&&NBT.start('')}}catch(err){}
+    renderBt();return}
   const rf=K.btMode==='rf'&&!!NBR;
   const pk=e.target.closest('[data-btpick]');
   if(pk){
-    if(rf){
-      if(K.link==='bt'){try{NBT&&NBT.disconnect()}catch(err){}}
-      kDisconnect();K.link='bts';K.btAddr=pk.dataset.btpick;K.btName=pk.dataset.btname;K.retry=0;K.everOn=false;K.lastErr='';saveK();
-      kConnect();renderBt();return}
+    if(rf){brConnect(pk.dataset.btpick,pk.dataset.btname);return}
     if(K.link!=='bt'){kDisconnect();K.link='bt'}K.btAddr=pk.dataset.btpick;K.btName=pk.dataset.btname;saveK();
     K.bt.state='connecting';setK('connecting');try{NBT.connect(K.btAddr)}catch(err){}renderBt();return}
   const a=e.target.closest('[data-bt]');
   if(a){const w=a.dataset.bt;
     if(w==='refresh')renderBt();
     else if(w==='pair'){try{NBT.start('');NBT.discoverable()}catch(err){}toast('Now pair from the karaoke device\'s Bluetooth settings',3500)}
+    else if(w==='brpair'){K.brPairWait=Date.now();try{NBR.pairNew()}catch(err){}toast('Pair with the SongHub device. Songbook connects as soon as pairing is done.',4000)}
     else if(w==='disc'){if(K.link==='bts'){kDisconnect();renderBt()}else{try{NBT.disconnect()}catch(err){}}}
     return}
   if(e.target.closest('#close2'))closeSheet();
@@ -1018,6 +1042,7 @@ function openAbout(){
       <div class="credit">Credits to the <b>SongHub developer</b> for the SongHub karaoke app and its remote, which this songbook works with.</div>
       <div class="updrow"><button id="chk-upd" type="button">Check for updates</button><span id="upd-st" role="status"></span></div>
       <div class="updrow"><button id="bk-save" type="button">Back up favorites</button><button id="bk-load" type="button">Restore</button></div>
+      ${window.AndroidSongs?`<div class="updrow"><button id="sl-open" type="button">Update song list</button><span class="help">${N.toLocaleString()} songs · ${SONGS_FILE?esc(SONGS_FILE.src||'from your file'):'built-in list'}</span></div>`:''}
       <div class="acts"><button class="primary" id="close" type="button">Close</button></div>
     </div></div>`;
   sheet.hidden=false;
@@ -1025,7 +1050,108 @@ function openAbout(){
   $('chk-upd').onclick=()=>checkUpdate(true);
   $('bk-save').onclick=openBackup;
   $('bk-load').onclick=openRestore;
+  if($('sl-open'))$('sl-open').onclick=openSongList;
 }
+
+/* ---------- song list from an Excel / CSV file (v3.9) ----------
+   The app reads the file's first sheet (SongFile.java: .xls, .xlsx, .csv) and hands the rows over; this finds the
+   Number / Title / Artist (/ Category) columns, merges or replaces, and saves the list in the same form as the built-in
+   one ({a: artists, c: categories, s: "number\ttitle\tartist#\tcategory#" lines sorted by title}). Then the page reloads. */
+const SL={mode:'add',file:null,res:null,built:null};
+const slClean=v=>String(v==null?'':v).replace(/\s+/g,' ').trim();
+const slKey=t=>t.replace(/^[^0-9A-Za-z]+/,'').toLowerCase()||t.toLowerCase();
+const slCmp=(a,b)=>a<b?-1:a>b?1:0;
+function slSongs(rows){
+  let ci=0,ti=1,ai=2,ki=-1,start=0;
+  const h=(rows[0]||[]).map(c=>slClean(c).toLowerCase());
+  if(h.some(c=>/code|number|title|artist|song|singer|categ|genre|^no\b/.test(c))&&!/^\d+$/.test(h[0]||'')){
+    start=1;let fn=-1,ft=-1,fa=-1,fk=-1;
+    h.forEach((c,i)=>{
+      if(fn<0&&/code|number|^no\b|^#$|song ?no/.test(c))fn=i;
+      else if(fa<0&&/artist|singer|performer/.test(c))fa=i;
+      else if(fk<0&&/categ|genre/.test(c))fk=i;
+      else if(ft<0&&/title|song|name/.test(c))ft=i});
+    if(fn>=0)ci=fn;if(ft>=0)ti=ft;if(fa>=0)ai=fa;ki=fk}
+  const map=new Map();let skipped=0;
+  for(let r=start;r<rows.length;r++){const row=rows[r]||[];
+    let code=slClean(row[ci]).replace(/\.0+$/,'').replace(/\D/g,'');const t=slClean(row[ti]);
+    if(!code||!t){skipped++;continue}
+    if(code.length<6)code=code.padStart(6,'0');            // SongHub numbers are 6 digits (Excel drops the leading zeros)
+    const ar=slClean(row[ai]);
+    map.set(code,[t,ar&&!/^(none|null|n\/a|-)$/i.test(ar)?ar:'Unknown Artist',ki>=0?(slClean(row[ki])||'Pop'):null])}
+  return {map,skipped}}
+function slBuild(map){
+  const items=[];for(const [c,v] of map)items.push({c,t:v[0],a:v[1],g:v[2]||'Pop',k:slKey(v[0])});
+  items.sort((x,y)=>slCmp(x.k,y.k)||slCmp(x.a,y.a));
+  const arts=[...new Set(items.map(x=>x.a))].sort((x,y)=>slCmp(slKey(x),slKey(y))||slCmp(x,y));
+  const cats=[...new Set(items.map(x=>x.g))].sort(slCmp);
+  const ai=new Map(arts.map((a,i)=>[a,i])),gi=new Map(cats.map((c,i)=>[c,i]));
+  return {a:arts,c:cats,s:items.map(x=>x.c+'\t'+x.t+'\t'+ai.get(x.a)+'\t'+gi.get(x.g)).join('\n'),n:items.length}}
+function slCurrent(){const m=new Map();for(let i=0;i<N;i++)m.set(num[i],[title[i],ART[art[i]],CAT[cat[i]]]);return m}
+function slPlan(){
+  const r=SL.res;if(!r)return;
+  let add=0,upd=0;const cur=slCurrent();
+  for(const [c,v] of r.map){const o=cur.get(c);if(!o)add++;else if(o[0]!==v[0]||o[1]!==v[1]||(v[2]&&o[2]!==v[2]))upd++}
+  let m;
+  if(SL.mode==='replace')m=new Map([...r.map].map(([c,v])=>[c,[v[0],v[1],v[2]||(cur.get(c)||[])[2]||'Pop']]));
+  else{m=cur;for(const [c,v] of r.map)m.set(c,[v[0],v[1],v[2]||(m.get(c)||[])[2]||'Pop'])}
+  SL.built=slBuild(m);SL.add=add;SL.upd=upd}
+function slRender(){
+  const box=$('sl-res');if(!box)return;const r=SL.res;
+  sheet.querySelectorAll('[data-slmode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.slmode===SL.mode)));
+  $('sl-mode-help').textContent=SL.mode==='add'?'New song numbers are added. A number that is already in the list gets the title and artist from your file.':'The song list becomes only the songs in your file.';
+  const ap=$('sl-apply');
+  if(SL.err){box.hidden=false;box.innerHTML=`<span class="err">${esc(SL.err)}</span>`;ap.hidden=true;return}
+  if(SL.busy){box.hidden=false;box.innerHTML='<span>Reading the file…</span>';ap.hidden=true;return}
+  if(!r){box.hidden=true;ap.hidden=true;return}
+  slPlan();
+  const f=n=>n.toLocaleString();
+  box.hidden=false;
+  box.innerHTML=`<b>${esc(SL.file||'Your file')}</b><span>${f(r.map.size)} songs found${r.skipped?` · ${f(r.skipped)} rows skipped (no number or title)`:''}</span>
+    <span>${SL.mode==='add'?`Adds ${f(SL.add)} new songs and updates ${f(SL.upd)}.`:`Replaces the ${f(N)} songs now in the list.`}</span>
+    <span class="slnow">The song list will have ${f(SL.built.n)} songs.</span>`;
+  ap.hidden=false;ap.textContent=SL.mode==='replace'?'Replace the song list':'Add to the song list'}
+window.__songFile=(name,count,err)=>{
+  if(sheetMode!=='songlist')return;
+  SL.busy=false;
+  if(!name&&!err){slRender();return}                                    // picker cancelled
+  SL.file=name;SL.res=null;SL.err='';
+  if(err)SL.err='Could not read the file: '+err;
+  else{let rows=[];try{rows=JSON.parse(AndroidSongs.takeRows()||'[]')}catch(e){}
+    const r=slSongs(rows);
+    if(!r.map.size)SL.err='No songs found in '+(name||'this file')+'. It needs the columns Number | Title | Artist.';else SL.res=r}
+  slRender()};
+function openSongList(){
+  sheetMode='songlist';SL.res=null;SL.err='';SL.busy=false;SL.file=null;
+  const src=SONGS_FILE?`your file${SONGS_FILE.src?' <b>'+esc(SONGS_FILE.src)+'</b>':''}${SONGS_FILE.at?' ('+new Date(SONGS_FILE.at).toLocaleDateString()+')':''}`:'the built-in list';
+  sheet.innerHTML=`<div class="card" role="dialog" aria-modal="true" aria-label="Update song list">
+    <div class="lbl">Song list</div><h2>Update song list</h2>
+    <p>Now: <b>${N.toLocaleString()} songs</b> from ${src}.</p>
+    <p class="help">Choose an Excel (<b>.xls</b>, <b>.xlsx</b>) or <b>CSV</b> file with the columns <b>Number | Title | Artist</b> (a Category column is optional). A first row with the column names is fine. Favorites and History are kept.</p>
+    <div class="chips" role="group" aria-label="What to do"><button type="button" class="chip" data-slmode="add">Add / update songs</button><button type="button" class="chip" data-slmode="replace">Replace the whole list</button></div>
+    <p class="help" id="sl-mode-help"></p>
+    <div class="slres" id="sl-res" role="status" hidden></div>
+    <div class="acts"><button type="button" id="sl-pick">Choose file</button><button type="button" class="primary" id="sl-apply" hidden>Use this list</button></div>
+    <div class="acts">${SONGS_FILE?'<button type="button" id="sl-reset">Back to the built-in list</button>':''}<button type="button" id="close">Close</button></div></div>`;
+  sheet.hidden=false;
+  $('close').onclick=closeSheet;
+  sheet.querySelectorAll('[data-slmode]').forEach(b=>b.onclick=()=>{SL.mode=b.dataset.slmode;slRender()});
+  $('sl-pick').onclick=()=>{SL.err='';SL.busy=true;slRender();try{AndroidSongs.pick()}catch(e){SL.busy=false;SL.err='The file picker is not available.';slRender()}};
+  $('sl-apply').onclick=()=>{
+    if(!SL.built)return;
+    const b=SL.built;
+    let ok=false;try{ok=AndroidSongs.save(JSON.stringify({a:b.a,c:b.c,s:b.s,src:SL.file||'',at:Date.now()}))}catch(e){}
+    if(!ok){toast('Could not save the song list');return}
+    try{sessionStorage.setItem('songbook-sl-done',String(b.n))}catch(e){}
+    location.reload()};
+  if($('sl-reset'))$('sl-reset').onclick=e=>{
+    const b=e.currentTarget;if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tap again to use the built-in list';return}   // WebView has no confirm()
+    try{AndroidSongs.reset()}catch(e){}
+    try{sessionStorage.setItem('songbook-sl-done','builtin')}catch(e){}
+    location.reload()};
+  slRender()}
+try{const d=sessionStorage.getItem('songbook-sl-done');if(d){sessionStorage.removeItem('songbook-sl-done');
+  setTimeout(()=>toast(d==='builtin'?'Back to the built-in song list ('+N.toLocaleString()+' songs)':'Song list updated: '+N.toLocaleString()+' songs',3000),400)}}catch(e){}
 $('about-btn').onclick=openAbout;
 
 /* ---------- backup / restore of favorites and history ---------- */
@@ -1207,11 +1333,14 @@ const kpWsLive=()=>K.link!=='bt'&&kOpen();   // Wi-Fi / Bluetooth remote: SongHu
 function kpArmTimeout(){clearTimeout(kpTimer);if(!kpDigits)return;
   kpTimer=setTimeout(()=>{if(sheetMode==='keypad'&&K.link==='bt'&&kpLive&&kpDigits){kpDigits='';kpLive=false;kpCleared=true;kpRender()}},5000)}
 function kpPress(k){
-  const before=kpDigits;
+  const before=kpDigits;let rolled=false;
   if(k==='clr')kpDigits='';else if(k==='del')kpDigits=kpDigits.slice(0,-1);
-  else if(kpDigits.length<6)kpDigits+=k;
+  else if(kpDigits.length>=6){kpDigits=kpDigits.slice(1)+k;rolled=true}   // 7th digit: the oldest one drops off (like SongHub)
+  else kpDigits+=k;
   kpCleared=false;
-  if(kpWsLive()&&kpDigits!==before){try{if(k==='clr')wsRaw([13]);else if(k==='del')wsRaw([12]);else sendInt(11,+k)}catch(e){}}
+  if(kpWsLive()&&kpDigits!==before){try{if(k==='clr')wsRaw([13]);else if(k==='del')wsRaw([12]);
+    else if(rolled){wsRaw([13]);for(const d of kpDigits)sendInt(11,+d)}   // SongHub 5: clear, then the 6 digits that count
+    else sendInt(11,+k)}catch(e){}}
   if(kpBtLive()&&kpDigits!==before){
     try{
       if(k==='clr')btKeys(Array(Math.max(before.length,1)).fill('bksp'));

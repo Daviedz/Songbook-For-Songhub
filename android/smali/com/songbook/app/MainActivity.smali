@@ -41,6 +41,10 @@
     invoke-direct {v3, p0, v0}, Lcom/songbook/app/BtRemote;-><init>(Landroid/app/Activity;Landroid/webkit/WebView;)V
     const-string v4, "AndroidBr"
     invoke-virtual {v0, v3, v4}, Landroid/webkit/WebView;->addJavascriptInterface(Ljava/lang/Object;Ljava/lang/String;)V
+    new-instance v3, Lcom/songbook/app/SongFile;
+    invoke-direct {v3, p0, v0}, Lcom/songbook/app/SongFile;-><init>(Landroid/app/Activity;Landroid/webkit/WebView;)V
+    const-string v4, "AndroidSongs"
+    invoke-virtual {v0, v3, v4}, Landroid/webkit/WebView;->addJavascriptInterface(Ljava/lang/Object;Ljava/lang/String;)V
     invoke-virtual {p0, v0}, Landroid/app/Activity;->setContentView(Landroid/view/View;)V
     const-string v4, "file:///android_asset/index.html"
     invoke-virtual {v0, v4}, Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V
@@ -53,5 +57,12 @@
     const-string v1, "window.__back?window.__back():Android.exit()"
     const/4 v2, 0x0
     invoke-virtual {v0, v1, v2}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
+    return-void
+.end method
+
+.method protected onActivityResult(IILandroid/content/Intent;)V
+    .registers 4
+    invoke-super {p0, p1, p2, p3}, Landroid/app/Activity;->onActivityResult(IILandroid/content/Intent;)V
+    invoke-static {p0, p1, p2, p3}, Lcom/songbook/app/SongFile;->onResult(Landroid/app/Activity;IILandroid/content/Intent;)V
     return-void
 .end method

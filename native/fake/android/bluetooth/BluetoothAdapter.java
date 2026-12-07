@@ -11,4 +11,5 @@ public class BluetoothAdapter {
   public void closeProfileProxy(int p, BluetoothProfile proxy){System.out.println("closeProfileProxy");}
   public BluetoothDevice getRemoteDevice(String a){return D.get(a);}
   public String getName(){return "Aldrin Xiaomi 17";}
+  public boolean cancelDiscovery(){return true;}
 }

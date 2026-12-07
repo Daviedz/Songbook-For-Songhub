@@ -14,11 +14,12 @@ A karaoke songbook for Android phones and tablets that works as a remote for the
 
 - **Song list:** browse A–Z with a letter strip, by artist, Favorites or History. Search by title, artist or song number, and sort by title or by number.
 - **Favorites:** tap the heart on any song. **History** lists songs you reserved or played and songs SongHub played, so you can reserve them again.
-- **Number keypad:** type a song number and see the matching song before you send it. With SongHub 5.x each digit also shows on SongHub's screen as you type it (live typing).
+- **Number keypad:** type a song number and see the matching song before you send it. Numbers fill from the right (000852) and roll over: a 7th digit pushes out the oldest one, like on SongHub. With SongHub 5.x each digit also shows on SongHub's screen as you type it (live typing).
 - **Remote control:** Reserve, Reserve 1st and Play now, plus a control row of Play/Pause, Next, BGV (change background), Stop, Melody (Off, 20, 40, 60, 80, Max), Tempo and Keys. Also Replay, a **More** panel with MPX (vocal), PROJ (projector) and MODE, a live queue and a now-playing display.
 - **Soundboard** (as in SongHub Smart Link 6.7): **More > Sounds** plays SongHub's Cheers, Applause and Boo and the 13 pads with the labels set in the SongHub app (pads without a sound are dimmed). Stop, soundboard volume and No overlap are there too. Works over Wi-Fi and the SongHub 5 Bluetooth remote, not the Bluetooth keypad. Add the pad sounds in the SongHub app first.
 - **Layouts:** portrait, landscape split view (controls on the left, songs on the right) and tablet table view. Large text sizes are supported, and it follows dark mode.
 - **Offline:** the song list and fonts are inside the app.
+- **Your own song list:** **About > Update song list** reads an Excel (.xls, .xlsx) or CSV file with the columns Number | Title | Artist (Category optional, a header row is fine). Add the file's songs to the list (same number = the song is updated) or replace the whole list. The app keeps your list; **Back to the built-in list** undoes it. Favorites and History are kept.
 - **Updates:** the app checks this page for a newer release (at start, and under **About > Check for updates**) and installs it for you.
 - **Backup:** **About > Back up favorites** gives you one line of text with your Favorites and History; **Restore** brings it back on any phone.
 
@@ -44,8 +45,10 @@ Both devices must be on the same Wi-Fi, or one phone's hotspot. Don't set SongHu
 SongHub 5 can also be controlled over a Bluetooth data link instead of Wi-Fi, with the same features: queue, now playing, Reserve 1st, Play now and all controls.
 
 1. In SongHub, turn on its Bluetooth remote.
-2. Pair the phone with the SongHub device in Android's Bluetooth settings.
-3. In the Songbook, tap **Connect karaoke → Bluetooth → SongHub 5 remote** and tap the device in **Paired devices**.
+2. In the Songbook, tap **Connect karaoke → Bluetooth → SongHub 5 remote → Pair a new device** and pair with the SongHub device in Android's Bluetooth settings. The Songbook connects as soon as pairing is done, so the new pairing doesn't drop before you can tap it.
+3. Already paired? Just tap the device in **Paired devices**.
+
+In this mode the phone's Bluetooth keyboard is switched off; it got in the way of pairing in v3.7 and older.
 
 ### Bluetooth keypad
 
@@ -116,7 +119,7 @@ To change the version, edit `versionCode` and `versionName` in `android/apktool.
 | `scripts/build_data.py` | Converts the song list to compact JSON. |
 | `scripts/make_page.py` | Builds `android/assets/index.html` with bundled fonts and the version. |
 | `android/` | Apktool project: manifest, resources, fonts, and the small `MainActivity` and `Bridge` in smali. |
-| `native/src/` | Java: `NativeWs` (Wi-Fi WebSocket and SongHub scan), `BtRemote` (SongHub 5 Bluetooth remote), `BtKeypad` (Bluetooth HID keyboard), `Updater` (in-app updates), `KeypadService` (keeps the keypad alive in the background). |
+| `native/src/` | Java: `NativeWs` (Wi-Fi WebSocket and SongHub scan), `BtRemote` (SongHub 5 Bluetooth remote), `BtKeypad` (Bluetooth HID keyboard), `Updater` (in-app updates), `KeypadService` (keeps the keypad alive in the background), `SongFile` (song list from an .xls / .xlsx / .csv file: file picker, readers for all three formats, saves the list in the app's files). |
 | `native/stubs/` | Android API signatures used only to compile the Java. They aren't shipped. |
 | `native/fake/`, `native/test/` | Desktop tests of the Java code with simulated Android classes. |
 | `tools/mock-songhub/` | Fake SongHub servers (`npm install`, then `node server.js`) for testing on a computer. |
